@@ -1,39 +1,22 @@
-const TOTAL_STICKERS = 980;
-const STICKERS_PER_TEAM = 20;
-const TEAM_COUNT = 48;
-const STORAGE_KEY = "wc2026-sticker-tracker-v1";
+import {
+  ALL_CODES,
+  ALBUM_TOTAL,
+  CODE_META,
+  SECTIONS,
+  TOTAL_STICKERS,
+  isAlbumCode,
+} from "./catalog.js";
+
+const STORAGE_KEY = "wc2026-sticker-tracker-v2";
 
 /** @typedef {'missing' | 'stuck' | 'spare'} StickerStatus */
 
-/** @type {Record<number, { status: StickerStatus, spareCount: number }>} */
+/** @type {Record<string, { status: StickerStatus, spareCount: number }>} */
 let stickers = {};
 
 let activeFilter = "all";
 let activeSection = "all";
 let searchQuery = "";
-
-const sections = buildSections();
-
-function buildSections() {
-  const result = [{ id: "all", label: "All sections" }];
-  for (let t = 1; t <= TEAM_COUNT; t++) {
-    const start = (t - 1) * STICKERS_PER_TEAM + 1;
-    const end = t * STICKERS_PER_TEAM;
-    result.push({
-      id: `team-${t}`,
-      label: `Team ${t} (${start}–${end})`,
-      start,
-      end,
-    });
-  }
-  result.push({
-    id: "extras",
-    label: `Extras (${TEAM_COUNT * STICKERS_PER_TEAM + 1}–${TOTAL_STICKERS})`,
-    start: TEAM_COUNT * STICKERS_PER_TEAM + 1,
-    end: TOTAL_STICKERS,
-  });
-  return result;
-}
 
 function defaultSticker() {
   return { status: "missing", spareCount: 0 };
@@ -44,16 +27,14 @@ function loadStickers() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return initStickers();
     const parsed = JSON.parse(raw);
-    stickers = {};
-    for (let i = 1; i <= TOTAL_STICKERS; i++) {
-      const entry = parsed[i];
+    stickers = initStickers();
+    for (const code of ALL_CODES) {
+      const entry = parsed[code];
       if (entry && ["missing", "stuck", "spare"].includes(entry.status)) {
-        stickers[i] = {
+        stickers[code] = {
           status: entry.status,
           spareCount: entry.status === "spare" ? Math.max(1, entry.spareCount || 1) : 0,
         };
-      } else {
-        stickers[i] = defaultSticker();
       }
     }
   } catch {
@@ -63,9 +44,7 @@ function loadStickers() {
 
 function initStickers() {
   const map = {};
-  for (let i = 1; i <= TOTAL_STICKERS; i++) {
-    map[i] = defaultSticker();
-  }
+  for (const code of ALL_CODES) map[code] = defaultSticker();
   return map;
 }
 
@@ -73,8 +52,8 @@ function saveStickers() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(stickers));
 }
 
-function cycleForward(num) {
-  const s = stickers[num];
+function cycleForward(code) {
+  const s = stickers[code];
   if (s.status === "missing") {
     s.status = "stuck";
     s.spareCount = 0;
@@ -85,12 +64,12 @@ function cycleForward(num) {
     s.spareCount += 1;
   }
   saveStickers();
-  updateStickerEl(num);
+  updateStickerEl(code);
   updateStats();
 }
 
-function cycleBackward(num) {
-  const s = stickers[num];
+function cycleBackward(code) {
+  const s = stickers[code];
   if (s.status === "spare" && s.spareCount > 1) {
     s.spareCount -= 1;
   } else if (s.status === "spare") {
@@ -101,7 +80,7 @@ function cycleBackward(num) {
     s.spareCount = 0;
   }
   saveStickers();
-  updateStickerEl(num);
+  updateStickerEl(code);
   updateStats();
 }
 
@@ -116,12 +95,15 @@ function computeStats() {
   let stuck = 0;
   let spareStickers = 0;
   let totalSpares = 0;
+  let albumStuck = 0;
 
-  for (let i = 1; i <= TOTAL_STICKERS; i++) {
-    const s = stickers[i];
+  for (const code of ALL_CODES) {
+    const s = stickers[code];
     if (s.status === "missing") missing++;
-    else if (s.status === "stuck") stuck++;
-    else if (s.status === "spare") {
+    else if (s.status === "stuck") {
+      stuck++;
+      if (isAlbumCode(code)) albumStuck++;
+    } else if (s.status === "spare") {
       spareStickers++;
       totalSpares += s.spareCount;
     }
@@ -133,49 +115,50 @@ function computeStats() {
     spareStickers,
     totalSpares,
     duplicates: totalSpares - spareStickers,
-    completion: stuck,
+    albumStuck,
   };
 }
 
-function stickerMatchesFilter(num) {
-  const s = stickers[num];
+function codeInSection(code, sectionId) {
+  if (sectionId === "all") return true;
+  const meta = CODE_META[code];
+  if (!meta) return false;
+  if (sectionId === "fwc") return meta.section === "fwc";
+  if (sectionId === "coca-cola") return meta.section === "coca-cola";
+  if (sectionId.startsWith("group-")) {
+    const group = sectionId.slice(6).toUpperCase();
+    return meta.group === group;
+  }
+  return meta.section === sectionId;
+}
+
+function stickerMatchesFilter(code) {
+  const s = stickers[code];
   if (activeFilter === "missing" && s.status !== "missing") return false;
   if (activeFilter === "stuck" && s.status !== "stuck") return false;
   if (activeFilter === "spare" && s.status !== "spare") return false;
 
-  if (activeSection !== "all") {
-    const section = sections.find((sec) => sec.id === activeSection);
-    if (section && (num < section.start || num > section.end)) return false;
-  }
+  if (!codeInSection(code, activeSection)) return false;
 
   if (searchQuery) {
-    const q = searchQuery.trim();
-    if (q.includes("-")) {
-      const [a, b] = q.split("-").map((x) => parseInt(x.trim(), 10));
-      if (!isNaN(a) && !isNaN(b)) {
-        const lo = Math.min(a, b);
-        const hi = Math.max(a, b);
-        if (num < lo || num > hi) return false;
-      } else if (!String(num).includes(q)) {
-        return false;
-      }
-    } else if (!String(num).includes(q)) {
-      return false;
-    }
+    const q = searchQuery.trim().toLowerCase();
+    const meta = CODE_META[code];
+    const haystack = [
+      code.toLowerCase(),
+      meta?.title?.toLowerCase() ?? "",
+      meta?.team?.toLowerCase() ?? "",
+      meta?.teamCode?.toLowerCase() ?? "",
+      meta?.sectionLabel?.toLowerCase() ?? "",
+    ].join(" ");
+    if (!haystack.includes(q)) return false;
   }
 
   return true;
 }
 
-function shouldShowSectionHeading(section, visibleCount) {
-  if (activeSection !== "all") return false;
-  if (searchQuery || activeFilter !== "all") return false;
-  return visibleCount > 0;
-}
-
 function updateStats() {
   const stats = computeStats();
-  const pct = ((stats.completion / TOTAL_STICKERS) * 100).toFixed(1);
+  const pct = ((stats.albumStuck / ALBUM_TOTAL) * 100).toFixed(1);
 
   document.getElementById("statsBar").innerHTML = `
     <div class="stat-card stat-card--missing">
@@ -197,37 +180,39 @@ function updateStats() {
   `;
 
   document.getElementById("progressFill").style.width = `${pct}%`;
-  document.getElementById("progressBar").setAttribute("aria-valuenow", String(stats.completion));
+  document.getElementById("progressBar").setAttribute("aria-valuenow", String(stats.albumStuck));
   document.getElementById("progressLabel").textContent =
-    `${stats.completion} / ${TOTAL_STICKERS} stuck (${pct}% complete)`;
+    `${stats.albumStuck} / ${ALBUM_TOTAL} album stuck (${pct}%) · ${TOTAL_STICKERS} total incl. Coca-Cola`;
 }
 
-function createStickerEl(num) {
-  const s = stickers[num];
+function createStickerEl(code) {
+  const s = stickers[code];
+  const meta = CODE_META[code];
   const el = document.createElement("button");
   el.type = "button";
   el.className = `sticker sticker--${s.status}`;
-  el.dataset.num = String(num);
-  el.setAttribute("aria-label", `Sticker ${num}, ${getStatusLabel(s)}`);
+  el.dataset.code = code;
+  el.title = meta?.title ?? code;
+  el.setAttribute("aria-label", `${code}, ${getStatusLabel(s)}`);
   el.innerHTML = `
-    <span class="sticker__num">${num}</span>
+    <span class="sticker__code">${code}</span>
     <span class="sticker__status">${s.status === "spare" ? `×${s.spareCount}` : s.status === "stuck" ? "✓" : "—"}</span>
   `;
 
   el.addEventListener("click", (e) => {
     e.preventDefault();
-    cycleForward(num);
+    cycleForward(code);
   });
 
   el.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    cycleBackward(num);
+    cycleBackward(code);
   });
 
   let pressTimer;
-  el.addEventListener("touchstart", (e) => {
+  el.addEventListener("touchstart", () => {
     pressTimer = setTimeout(() => {
-      cycleBackward(num);
+      cycleBackward(code);
       navigator.vibrate?.(10);
     }, 500);
   }, { passive: true });
@@ -238,50 +223,86 @@ function createStickerEl(num) {
   return el;
 }
 
-function updateStickerEl(num) {
-  const el = document.querySelector(`.sticker[data-num="${num}"]`);
+function updateStickerEl(code) {
+  const el = document.querySelector(`.sticker[data-code="${CSS.escape(code)}"]`);
   if (!el) return;
-  const s = stickers[num];
-  el.className = `sticker sticker--${s.status}${stickerMatchesFilter(num) ? "" : " sticker--hidden"}`;
-  el.setAttribute("aria-label", `Sticker ${num}, ${getStatusLabel(s)}`);
+  const s = stickers[code];
+  el.className = `sticker sticker--${s.status}${stickerMatchesFilter(code) ? "" : " sticker--hidden"}`;
+  el.setAttribute("aria-label", `${code}, ${getStatusLabel(s)}`);
   el.querySelector(".sticker__status").textContent =
     s.status === "spare" ? `×${s.spareCount}` : s.status === "stuck" ? "✓" : "—";
+}
+
+function appendStickers(container, codes) {
+  let visible = 0;
+  for (const code of codes) {
+    const el = createStickerEl(code);
+    if (!stickerMatchesFilter(code)) el.classList.add("sticker--hidden");
+    else visible++;
+    container.appendChild(el);
+  }
+  return visible;
+}
+
+function addHeading(container, text, className = "section-heading") {
+  const heading = document.createElement("h2");
+  heading.className = className;
+  heading.textContent = text;
+  container.appendChild(heading);
+  return heading;
 }
 
 function renderGrid() {
   const grid = document.getElementById("stickerGrid");
   grid.innerHTML = "";
   let visibleTotal = 0;
+  const showStructure = activeSection === "all" && !searchQuery && activeFilter === "all";
 
-  if (activeSection === "all" && !searchQuery && activeFilter === "all") {
-    for (const section of sections) {
+  if (showStructure) {
+    for (const section of SECTIONS) {
       if (section.id === "all") continue;
-      const heading = document.createElement("h2");
-      heading.className = "section-heading";
-      heading.textContent = section.label;
-      grid.appendChild(heading);
 
-      let sectionVisible = 0;
-      for (let num = section.start; num <= section.end; num++) {
-        const el = createStickerEl(num);
-        if (!stickerMatchesFilter(num)) el.classList.add("sticker--hidden");
-        else sectionVisible++;
-        grid.appendChild(el);
+      if (section.type === "fwc") {
+        const heading = addHeading(grid, section.label);
+        const visible = appendStickers(grid, section.stickers.map((s) => s.code));
+        if (visible === 0) heading.classList.add("sticker--hidden");
+        visibleTotal += visible;
+        continue;
       }
-      if (sectionVisible === 0) heading.classList.add("sticker--hidden");
-      visibleTotal += sectionVisible;
+
+      if (section.type === "group") {
+        const groupHeading = addHeading(grid, section.label, "section-heading section-heading--group");
+        let groupVisible = 0;
+
+        for (const team of section.teams) {
+          const teamHeading = addHeading(
+            grid,
+            `${team.code} — ${team.name} (${team.code}1–${team.code}20)`,
+            "section-heading section-heading--team"
+          );
+          const visible = appendStickers(grid, team.stickers.map((s) => s.code));
+          if (visible === 0) teamHeading.classList.add("sticker--hidden");
+          groupVisible += visible;
+        }
+
+        if (groupVisible === 0) groupHeading.classList.add("sticker--hidden");
+        visibleTotal += groupVisible;
+        continue;
+      }
+
+      if (section.type === "coca-cola") {
+        const heading = addHeading(grid, `${section.label} (CC1–CC12)`);
+        const visible = appendStickers(grid, section.stickers.map((s) => s.code));
+        if (visible === 0) heading.classList.add("sticker--hidden");
+        visibleTotal += visible;
+      }
     }
   } else {
-    const section = sections.find((s) => s.id === activeSection);
-    const start = section?.start ?? 1;
-    const end = section?.end ?? TOTAL_STICKERS;
-
-    for (let num = start; num <= end; num++) {
-      const el = createStickerEl(num);
-      if (!stickerMatchesFilter(num)) el.classList.add("sticker--hidden");
-      else visibleTotal++;
-      grid.appendChild(el);
+    let codes = ALL_CODES;
+    if (activeSection !== "all") {
+      codes = ALL_CODES.filter((code) => codeInSection(code, activeSection));
     }
+    visibleTotal = appendStickers(grid, codes);
   }
 
   if (visibleTotal === 0) {
@@ -294,8 +315,8 @@ function renderGrid() {
 
 function applyFilters() {
   document.querySelectorAll(".sticker").forEach((el) => {
-    const num = parseInt(el.dataset.num, 10);
-    el.classList.toggle("sticker--hidden", !stickerMatchesFilter(num));
+    const code = el.dataset.code;
+    el.classList.toggle("sticker--hidden", !stickerMatchesFilter(code));
   });
 
   document.querySelectorAll(".section-heading").forEach((heading) => {
@@ -328,12 +349,38 @@ function showToast(message) {
 
 function setupSectionSelect() {
   const select = document.getElementById("sectionSelect");
-  sections.forEach((sec) => {
+  select.innerHTML = "";
+
+  for (const section of SECTIONS) {
+    if (section.id === "all") {
+      const opt = document.createElement("option");
+      opt.value = "all";
+      opt.textContent = "All sections";
+      select.appendChild(opt);
+      continue;
+    }
+
+    if (section.type === "group") {
+      const groupOpt = document.createElement("option");
+      groupOpt.value = section.id;
+      groupOpt.textContent = section.label;
+      select.appendChild(groupOpt);
+
+      for (const team of section.teams) {
+        const opt = document.createElement("option");
+        opt.value = team.id;
+        opt.textContent = `  ${team.code} — ${team.name}`;
+        select.appendChild(opt);
+      }
+      continue;
+    }
+
     const opt = document.createElement("option");
-    opt.value = sec.id;
-    opt.textContent = sec.label;
+    opt.value = section.id;
+    opt.textContent = section.label;
     select.appendChild(opt);
-  });
+  }
+
   select.addEventListener("change", () => {
     activeSection = select.value;
     renderGrid();
@@ -346,23 +393,16 @@ function setupFilters() {
       document.querySelectorAll(".filter-btn").forEach((b) => b.classList.remove("filter-btn--active"));
       btn.classList.add("filter-btn--active");
       activeFilter = btn.dataset.filter;
-      if (activeSection === "all" && !searchQuery) {
-        renderGrid();
-      } else {
-        applyFilters();
-      }
+      if (activeSection === "all" && !searchQuery) renderGrid();
+      else applyFilters();
     });
   });
 
   document.getElementById("searchInput").addEventListener("input", (e) => {
     searchQuery = e.target.value;
-    if (activeSection !== "all" || activeFilter !== "all") {
-      applyFilters();
-    } else if (searchQuery) {
-      renderGrid();
-    } else {
-      renderGrid();
-    }
+    if (activeSection === "all" && activeFilter === "all" && !searchQuery) renderGrid();
+    else if (activeSection === "all" && activeFilter === "all") renderGrid();
+    else applyFilters();
   });
 }
 
@@ -385,10 +425,10 @@ function setupDataActions() {
     reader.onload = () => {
       try {
         const parsed = JSON.parse(reader.result);
-        for (let i = 1; i <= TOTAL_STICKERS; i++) {
-          const entry = parsed[i];
+        for (const code of ALL_CODES) {
+          const entry = parsed[code];
           if (entry && ["missing", "stuck", "spare"].includes(entry.status)) {
-            stickers[i] = {
+            stickers[code] = {
               status: entry.status,
               spareCount: entry.status === "spare" ? Math.max(1, entry.spareCount || 1) : 0,
             };
@@ -407,7 +447,7 @@ function setupDataActions() {
   });
 
   document.getElementById("resetBtn").addEventListener("click", () => {
-    if (confirm("Reset all 980 stickers to Missing? This cannot be undone.")) {
+    if (confirm(`Reset all ${TOTAL_STICKERS} stickers to Missing? This cannot be undone.`)) {
       stickers = initStickers();
       saveStickers();
       renderGrid();

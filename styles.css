@@ -359,10 +359,29 @@ body {
   box-shadow: 0 0 12px rgba(255, 193, 7, 0.2);
 }
 
-.sticker__num {
-  font-size: 1rem;
+.sticker__code {
+  font-size: 0.6875rem;
   font-weight: 800;
-  line-height: 1;
+  line-height: 1.1;
+  text-align: center;
+  word-break: break-all;
+}
+
+.section-heading--group {
+  margin-top: 1.5rem;
+  font-size: 0.9375rem;
+  color: var(--accent);
+}
+
+.section-heading--team {
+  margin-top: 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  border-bottom: none;
+  padding-bottom: 0;
 }
 
 .sticker__status {
@@ -414,8 +433,8 @@ body {
     gap: 0.375rem;
   }
 
-  .sticker__num {
-    font-size: 0.875rem;
+  .sticker__code {
+    font-size: 0.625rem;
   }
 
   .header__actions {
