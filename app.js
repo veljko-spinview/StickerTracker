@@ -25,7 +25,10 @@ function defaultSticker() {
 function loadStickers() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return initStickers();
+    if (!raw) {
+      stickers = initStickers();
+      return;
+    }
     const parsed = JSON.parse(raw);
     stickers = initStickers();
     for (const code of ALL_CODES) {
