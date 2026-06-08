@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Track your Panini FIFA World Cup 2026 sticker album — missing, stuck, and spares." />
+    <title>WC 2026 Sticker Tracker</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚽</text></svg>" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="header">
+        <div class="header__brand">
+          <span class="header__emoji" aria-hidden="true">⚽</span>
+          <div>
+            <h1>WC 2026 Sticker Tracker</h1>
+            <p class="header__subtitle">Panini FIFA World Cup — 980 stickers</p>
+          </div>
+        </div>
+        <div class="header__actions">
+          <button type="button" class="btn btn--ghost" id="exportBtn" title="Download backup">Export</button>
+          <label class="btn btn--ghost import-label">
+            Import
+            <input type="file" id="importInput" accept=".json" hidden />
+          </label>
+          <button type="button" class="btn btn--danger" id="resetBtn" title="Reset all stickers">Reset</button>
+        </div>
+      </header>
+
+      <section class="stats" id="statsBar" aria-label="Collection statistics"></section>
+
+      <section class="progress-wrap">
+        <div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="980" id="progressBar">
+          <div class="progress-bar__fill" id="progressFill"></div>
+        </div>
+        <p class="progress-label" id="progressLabel"></p>
+      </section>
+
+      <section class="controls">
+        <div class="search-wrap">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.35-4.35" />
+          </svg>
+          <input type="search" id="searchInput" class="search-input" placeholder="Search by sticker number…" inputmode="numeric" />
+        </div>
+        <div class="filter-group" role="group" aria-label="Filter by status">
+          <button type="button" class="filter-btn filter-btn--active" data-filter="all">All</button>
+          <button type="button" class="filter-btn" data-filter="missing">Missing</button>
+          <button type="button" class="filter-btn" data-filter="stuck">Stuck</button>
+          <button type="button" class="filter-btn" data-filter="spare">Spares</button>
+        </div>
+        <select id="sectionSelect" class="section-select" aria-label="Filter by album section"></select>
+      </section>
+
+      <p class="hint">
+        Click to cycle: <strong>Missing</strong> → <strong>Stuck</strong> → <strong>Spare ×1, ×2…</strong>.
+        Right-click or long-press to go back.
+      </p>
+
+      <main class="grid" id="stickerGrid" aria-label="Sticker grid"></main>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="app.js" type="module"></script>
+  </body>
+</html>
